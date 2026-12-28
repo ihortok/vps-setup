@@ -338,22 +338,28 @@ else
     log_info "SSH drop-in already exists, skipping write: $SSH_DROP_IN"
 fi
 
-# Validate and reload only when the drop-in was newly written
-if [ "$SSH_DROP_IN_WRITTEN" = true ]; then
-    if sudo sshd -t; then
-        sudo systemctl reload sshd
-        log_success "SSH hardened: password auth off, root login off, MaxAuthTries 3"
-        echo ""
-        log_warning "⚠️  IMPORTANT: Test SSH key login in a NEW terminal before closing this one!"
-        log_warning "⚠️  If you get locked out, you can still access via VPS console."
-        echo ""
-        read -p "Press ENTER after you've confirmed SSH key login works..." -r
-        echo ""
-    else
-        log_error "sshd config validation failed — drop-in NOT applied. Check $SSH_DROP_IN"
+# Validate and apply on EVERY run, so a run that stopped after writing the drop-in still gets it applied
+# by the next one. The unit is `ssh` on Debian/Ubuntu: Ubuntu 24.04's socket-activated ssh.service has no
+# `sshd` alias. try-reload-or-restart does nothing while sshd isn't running, and the next connection then
+# starts it with the new config.
+if ! sudo sshd -t; then
+    log_error "sshd config validation failed. Check $SSH_DROP_IN"
+    if [ "$SSH_DROP_IN_WRITTEN" = true ]; then
         sudo rm -f "$SSH_DROP_IN"
-        exit 1
+        log_error "Removed the drop-in this run wrote; SSH is unchanged"
     fi
+    exit 1
+fi
+sudo systemctl try-reload-or-restart ssh
+log_success "SSH hardened: password auth off, root login off, MaxAuthTries 3"
+
+if [ "$SSH_DROP_IN_WRITTEN" = true ]; then
+    echo ""
+    log_warning "⚠️  IMPORTANT: Test SSH key login in a NEW terminal before closing this one!"
+    log_warning "⚠️  If you get locked out, you can still access via VPS console."
+    echo ""
+    read -p "Press ENTER after you've confirmed SSH key login works..." -r
+    echo ""
 fi
 
 log_success "SSH security configuration complete"
@@ -474,6 +480,25 @@ EOF
     log_success "Automatic security updates enabled"
     log_info "Security patches will be installed daily"
     log_info "System will NOT automatically reboot (manual reboot required)"
+fi
+
+# Docker's packages come from its own apt repo, which 50unattended-upgrades doesn't cover. That file is
+# left alone wherever the package is already installed (Ubuntu's cloud images, any ruby_vps.sh host), so
+# Docker's origin goes into a file of its own; apt adds it to the list.
+# Written only when absent: edit the file directly to adjust; it is NOT overwritten on re-runs.
+DOCKER_UPGRADES_CONF="/etc/apt/apt.conf.d/52docker-unattended-upgrades"
+if [ -f "$DOCKER_UPGRADES_CONF" ]; then
+    log_info "Docker upgrades already configured, skipping write: $DOCKER_UPGRADES_CONF"
+else
+    sudo tee "$DOCKER_UPGRADES_CONF" > /dev/null <<'EOF'
+// Docker Engine, containerd, compose (download.docker.com: Origin "Docker", Suite = codename).
+// daemon.json's live-restore keeps containers running while dockerd restarts, but Docker doesn't
+// guarantee it when an upgrade skips releases: check `docker ps` after one.
+Unattended-Upgrade::Allowed-Origins {
+    "Docker:${distro_codename}";
+};
+EOF
+    log_success "Docker packages added to the automatic updates"
 fi
 
 log_success "Automatic security updates configured"
