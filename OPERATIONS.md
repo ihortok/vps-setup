@@ -1139,7 +1139,11 @@ Hosts set up with `docker_vps.sh` run the Aronnax apps as a Docker Compose stack
 Nginx + Passenger + host PostgreSQL/Redis. The stack (compose files, deploy script, full guide) lives in
 **aronnax-dev** (`docs/DOCKER.md`). This section covers only the host-level parts. fail2ban, UFW and
 unattended-upgrades work as described above, but the Nginx sections do not apply: Traefik (a container)
-terminates TLS and rate-limits.
+terminates TLS and rate-limits. On these hosts unattended-upgrades also installs Docker Engine updates
+from Docker's apt repo (`/etc/apt/apt.conf.d/52docker-unattended-upgrades`). `live-restore` keeps the
+containers running while dockerd restarts, but Docker doesn't guarantee that when an upgrade skips
+releases, so check `docker ps` after one. The images themselves are patched by rebuilding and pulling:
+aronnax-dev `docs/DOCKER.md`, "Security patches".
 
 ### UFW and Docker
 
