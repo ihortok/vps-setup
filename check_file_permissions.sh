@@ -284,6 +284,18 @@ else
     echo ""
 fi
 
+echo "12. DOCKER STACK (if present: docker_vps.sh / aronnax-dev compose flow)"
+echo "----------------------------------------"
+if [ -d /home/deploy/aronnax ]; then
+    # Holds the compose stack and the app checkouts; nothing on the host needs group access
+    check_path "/home/deploy/aronnax" "700" "Docker stack directory"
+    # Postgres/Redis passwords and every app's RAILS_MASTER_KEY
+    check_path "/home/deploy/aronnax/aronnax-dev/.env" "600" "  Stack secrets (.env)"
+else
+    echo -e "${BLUE}Docker stack directory not present — skipping${NC}"
+    echo ""
+fi
+
 echo "========================================================================"
 echo "SUMMARY & RECOMMENDATIONS"
 echo "========================================================================"
@@ -298,6 +310,8 @@ echo "  - Application public/ directories:        750 (drwxr-x---)"
 echo "  - Application shared/log, shared/tmp:     770 (drwxrwx---)"
 echo "  - Rails credentials files (*.key):        600 (-rw-------)"
 echo "  - Database config files:                  600 (-rw-------)"
+echo "  - Docker stack ~/aronnax (if present):    700 (drwx------)"
+echo "  - Docker stack secrets aronnax-dev/.env:  600 (-rw-------)"
 echo ""
 echo "Key Security Requirements:"
 echo "  ✓ www-data must be in deploy group"

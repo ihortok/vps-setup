@@ -10,6 +10,7 @@ A small set of bash scripts that provision and harden an Ubuntu 24.04 VPS for ho
 
 - `ruby_vps.sh` — one-time host setup: rbenv/Ruby, Node/Yarn, PostgreSQL, Redis, Nginx + Passenger, UFW, fail2ban, unattended-upgrades, SSH hardening, baseline permissions.
 - `setup_swap.sh [SIZE_GB]` — optional, for either flow: creates `/swapfile` (default 2 GB) and its `/etc/fstab` line. No-op when any swap is already on. Resize/remove steps live in `OPERATIONS.md` under "Swap".
+- `docker_vps.sh` — alternative host setup for the **Docker Compose flow** (stack lives in aronnax-dev, `docs/DOCKER.md`): Docker Engine + Compose plugin, `daemon.json` (log rotation, live-restore), `deploy` in the `docker` group, `~/aronnax` (700), plus the same UFW/SSH/fail2ban (sshd jail only)/unattended-upgrades blocks as `ruby_vps.sh` — **copied, not shared**, with the same files and guards so it is a no-op for those on a `ruby_vps.sh` host. Never touches Nginx/Passenger/PostgreSQL/Redis.
 - `setup_rails_app.sh APP_NAME DOMAIN [OPTIONS]` — per-app provisioning: directory tree, PostgreSQL DB, Nginx vhost, optional Certbot SSL (`--request-ssl`) and Sidekiq systemd unit (`--setup-sidekiq`). DB name defaults to `${APP_NAME}_production`.
 - `fix_permissions.sh` — idempotent re-audit/fix of all expected permissions on an existing install. Safe to re-run anytime, including after a Capistrano deploy.
 - `check_file_permissions.sh` — read-only audit reporting actual vs. expected permissions; makes no changes.
@@ -23,6 +24,8 @@ A small set of bash scripts that provision and harden an Ubuntu 24.04 VPS for ho
 
 Order: `ruby_vps.sh` once per host → `setup_rails_app.sh` once per app → `fix_permissions.sh` whenever permissions drift (notably after deploys).
 
+Docker flow instead: `docker_vps.sh` once per host → the compose stack from aronnax-dev (`bin/docker-deploy`); no per-app host provisioning. `fix_permissions.sh` / `check_file_permissions.sh` cover the stack directory (`~/aronnax` 700, `aronnax-dev/.env` 600) when it exists.
+
 ## Architecture: how the pieces fit
 
 The security model is the part that requires reading across files to understand. Changes to one script's permission decisions usually require matching changes in the others.
@@ -33,6 +36,7 @@ The security model is the part that requires reading across files to understand.
 - **PostgreSQL uses peer authentication.** No DB passwords are stored in config. `setup_rails_app.sh` creates the role to match the OS user, so Rails connects via Unix socket as `deploy`. Do not introduce password-based auth without coordinating across the Nginx config, `database.yml` expectations, and the role creation step.
 - **Redis is localhost-only with a password and dangerous commands renamed/disabled.** Binding and ACL are set in `ruby_vps.sh`; UFW does not need to expose 6379. Same pattern for Postgres on 5432.
 - **Nginx vhosts are generated per-app** by `setup_rails_app.sh` and include the rate-limiting `limit_req` directive (zone defined globally in `ruby_vps.sh` at 50 req/sec per IP — see the most recent commit for current tuning). fail2ban's `nginx-limit-req` jail watches the resulting 429s.
+- **Docker hosts: published ports bypass UFW.** Docker programs iptables directly, so a container `ports:` entry is internet-reachable regardless of UFW rules. The stack publishes only 80/443 (Traefik); Postgres and Redis must stay unpublished. Docker-group membership is root-equivalent.
 - **Sidekiq lifecycle is delegated to systemd**, with one unit per app (`sidekiq-${APP_NAME}.service`). Capistrano restarts it via a narrow NOPASSWD sudoers rule for `systemctl {start,stop,restart,reload,status} sidekiq-*` — the rule is documented in `README.md` under Post-Setup and is **not** installed by the scripts; it is a manual one-time step.
 
 ## Conventions when editing these scripts
