@@ -186,6 +186,13 @@ if [ -d "$HOME/vps-setup" ]; then
     log_success "vps-setup: removed group-write and world bits recursively (covers .git/hooks)"
 fi
 
+# Fix Docker stack directory (if present): compose stack + app checkouts, and the .env holding
+# Postgres/Redis passwords and every app's RAILS_MASTER_KEY. Owner-only; see docker_vps.sh.
+if [ -d "$HOME/aronnax" ]; then
+    fix_permissions "$HOME/aronnax" "700" "Docker stack directory"
+    fix_permissions "$HOME/aronnax/aronnax-dev/.env" "600" "Docker stack secrets (.env)"
+fi
+
 echo ""
 log_info "Checking for security issues..."
 
@@ -236,6 +243,7 @@ echo "  - apps/*/shared/log,tmp:           770 (drwxrwx---)"
 echo "  - Credential files (*.key):        600 (-rw-------)"
 echo "  - Dev tools (.bundle, .yarn, etc): 700 (drwx------)"
 echo "  - vps-setup/ (if present):         750, no group-write, no world bits"
+echo "  - aronnax/ (if present):           700 (drwx------), aronnax-dev/.env 600"
 echo ""
 echo "Security Checks:"
 echo "  - World-writable files: $([ -z "$world_writable" ] && echo "None (good)" || echo "Found (see above)")"
