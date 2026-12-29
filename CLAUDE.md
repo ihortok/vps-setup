@@ -9,6 +9,7 @@ A small set of bash scripts that provision and harden an Ubuntu 24.04 VPS for ho
 ## Files
 
 - `ruby_vps.sh` — one-time host setup: rbenv/Ruby, Node/Yarn, PostgreSQL, Redis, Nginx + Passenger, UFW, fail2ban, unattended-upgrades, SSH hardening, baseline permissions.
+- `setup_swap.sh [SIZE_GB]` — optional, for either flow: creates `/swapfile` (default 2 GB) and its `/etc/fstab` line. No-op when any swap is already on. Resize/remove steps live in `OPERATIONS.md` under "Swap".
 - `setup_rails_app.sh APP_NAME DOMAIN [OPTIONS]` — per-app provisioning: directory tree, PostgreSQL DB, Nginx vhost, optional Certbot SSL (`--request-ssl`) and Sidekiq systemd unit (`--setup-sidekiq`). DB name defaults to `${APP_NAME}_production`.
 - `fix_permissions.sh` — idempotent re-audit/fix of all expected permissions on an existing install. Safe to re-run anytime, including after a Capistrano deploy.
 - `check_file_permissions.sh` — read-only audit reporting actual vs. expected permissions; makes no changes.

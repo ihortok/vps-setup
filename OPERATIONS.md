@@ -700,6 +700,24 @@ psql -d postgres -c "SHOW max_connections;"
 
 ---
 
+## Swap
+
+`setup_swap.sh` creates `/swapfile` and its line in `/etc/fstab`.
+
+```bash
+# Check memory and swap
+free -h
+swapon --show
+
+# Resize, here to 4 GB (not during a deploy: swapoff moves everything in swap back into RAM)
+sudo swapoff /swapfile && sudo rm /swapfile && bash ~/vps-setup/setup_swap.sh 4
+
+# Remove
+sudo swapoff /swapfile && sudo rm /swapfile && sudo sed -i '\|^/swapfile |d' /etc/fstab
+```
+
+---
+
 ## Quick Troubleshooting
 
 ### Server is slow or unresponsive

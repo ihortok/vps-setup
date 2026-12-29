@@ -24,6 +24,17 @@ chmod +x ruby_vps.sh
 ./ruby_vps.sh
 ```
 
+### `setup_swap.sh`
+Adds a swap file and keeps it on after reboots. Ubuntu's cloud images come without swap, and a 2 GB server
+needs it for the Docker flow, where images are built while the apps run. It does nothing if the server
+already has swap.
+
+**Usage:**
+```bash
+bash setup_swap.sh      # 2 GB
+bash setup_swap.sh 4    # 4 GB
+```
+
 ### `setup_rails_app.sh`
 Configures individual Rails applications with proper permissions, Nginx virtual hosts, and optional Sidekiq background workers.
 
