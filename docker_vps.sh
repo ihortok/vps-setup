@@ -312,17 +312,26 @@ if [ ! -s "$HOME/.ssh/authorized_keys" ]; then
     exit 1
 fi
 
-# Same drop-in as ruby_vps.sh: on a host it already hardened, this block is skipped.
-SSH_DROP_IN="/etc/ssh/sshd_config.d/99-hardened.conf"
+# sshd keeps the FIRST value it reads for a setting and reads the drop-ins in name order, so this file has
+# to sort before cloud-init's 50-cloud-init.conf, which may say "PasswordAuthentication yes".
+# Same drop-in as ruby_vps.sh: on a host it already hardened, nothing is written here.
+SSH_DROP_IN="/etc/ssh/sshd_config.d/00-hardened.conf"
+SSH_DROP_IN_OLD="/etc/ssh/sshd_config.d/99-hardened.conf"   # the name earlier versions used
 SSH_DROP_IN_WRITTEN=false
+SSH_DROP_IN_MOVED=false
 
-if [ ! -f "$SSH_DROP_IN" ]; then
+if [ ! -f "$SSH_DROP_IN" ] && [ -f "$SSH_DROP_IN_OLD" ]; then
+    log_info "Renaming $SSH_DROP_IN_OLD to $SSH_DROP_IN, so cloud-init's settings can't override it"
+    sudo mv "$SSH_DROP_IN_OLD" "$SSH_DROP_IN"
+    SSH_DROP_IN_MOVED=true
+elif [ ! -f "$SSH_DROP_IN" ]; then
     sudo tee "$SSH_DROP_IN" > /dev/null <<'SSHEOF'
 # Hardened SSH settings applied by docker_vps.sh (same settings as ruby_vps.sh)
-# These override defaults in /etc/ssh/sshd_config via drop-in.
+# These override /etc/ssh/sshd_config and the drop-ins that sort after this one.
 # Edit this file directly to adjust settings; it is NOT overwritten on re-runs.
 
 PasswordAuthentication no
+KbdInteractiveAuthentication no
 PermitRootLogin no
 MaxAuthTries 3
 LoginGraceTime 60
@@ -347,13 +356,29 @@ if ! sudo sshd -t; then
     if [ "$SSH_DROP_IN_WRITTEN" = true ]; then
         sudo rm -f "$SSH_DROP_IN"
         log_error "Removed the drop-in this run wrote; SSH is unchanged"
+    elif [ "$SSH_DROP_IN_MOVED" = true ]; then
+        sudo mv "$SSH_DROP_IN" "$SSH_DROP_IN_OLD"
+        log_error "Renamed the drop-in back; SSH is unchanged"
     fi
     exit 1
 fi
 sudo systemctl try-reload-or-restart ssh
-log_success "SSH hardened: password auth off, root login off, MaxAuthTries 3"
 
-if [ "$SSH_DROP_IN_WRITTEN" = true ]; then
+# Report what sshd really uses: a setting above the Include line in sshd_config still beats the drop-in
+SSH_EFFECTIVE="$(sudo sshd -T)"
+SSH_HARDENED=true
+for setting in PasswordAuthentication KbdInteractiveAuthentication PermitRootLogin; do
+    if ! grep -qix "$setting no" <<<"$SSH_EFFECTIVE"; then
+        SSH_HARDENED=false
+        log_warning "⚠️  $setting is still ON. Find the file that sets it, fix it and re-run:"
+        log_warning "    sudo grep -ri $setting /etc/ssh/sshd_config /etc/ssh/sshd_config.d"
+    fi
+done
+if [ "$SSH_HARDENED" = true ]; then
+    log_success "SSH hardened: password auth off, root login off"
+fi
+
+if [ "$SSH_DROP_IN_WRITTEN" = true ] || [ "$SSH_DROP_IN_MOVED" = true ]; then
     echo ""
     log_warning "⚠️  IMPORTANT: Test SSH key login in a NEW terminal before closing this one!"
     log_warning "⚠️  If you get locked out, you can still access via VPS console."
@@ -362,7 +387,9 @@ if [ "$SSH_DROP_IN_WRITTEN" = true ]; then
     echo ""
 fi
 
-log_success "SSH security configuration complete"
+if [ "$SSH_HARDENED" = true ]; then
+    log_success "SSH security configuration complete"
+fi
 
 ################################################################################
 # Install fail2ban (Intrusion Prevention)
