@@ -39,9 +39,8 @@ bash setup_swap.sh 4    # 4 GB
 Host setup for the **Docker Compose flow**, the alternative to `ruby_vps.sh` + `setup_rails_app.sh`
 where the apps, PostgreSQL, Redis and the reverse proxy (Traefik) all run as containers. It installs
 Docker Engine + the Compose plugin and applies the same hardening as `ruby_vps.sh` (SSH, UFW, fail2ban,
-unattended upgrades). It skips rbenv, Node, PostgreSQL, Redis, Nginx and Passenger. It is safe on a host
-already set up by `ruby_vps.sh` (for a side-by-side migration), and it never touches Nginx, Passenger,
-PostgreSQL, Redis or Sidekiq.
+unattended upgrades). It skips rbenv, Node, PostgreSQL, Redis, Nginx and Passenger. Use a host of its own,
+not one set up by `ruby_vps.sh`: Nginx already holds ports 80/443 there.
 
 **Usage:**
 ```bash

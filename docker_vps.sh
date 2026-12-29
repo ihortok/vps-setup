@@ -9,9 +9,8 @@
 # rbenv/Ruby, Node, PostgreSQL, Redis, Nginx or Passenger: everything runs in containers. This script
 # installs Docker and applies the same host hardening as ruby_vps.sh.
 #
-# Safe on a host already provisioned by ruby_vps.sh (for a side-by-side migration): the hardening
-# blocks use the same files and guards, so they are skipped there, and this script never touches
-# Nginx, Passenger, PostgreSQL, Redis or the Sidekiq units.
+# Use a host of its own, not one set up by ruby_vps.sh: Nginx already holds ports 80/443 there. To move
+# the apps over from such a host, see "Moving from the Capistrano flow" in aronnax-dev/docs/DOCKER.md.
 #
 # IMPORTANT: DO NOT RUN THIS SCRIPT AS ROOT!
 #
@@ -314,17 +313,10 @@ fi
 
 # sshd keeps the FIRST value it reads for a setting and reads the drop-ins in name order, so this file has
 # to sort before cloud-init's 50-cloud-init.conf, which may say "PasswordAuthentication yes".
-# Same drop-in as ruby_vps.sh: on a host it already hardened, nothing is written here.
 SSH_DROP_IN="/etc/ssh/sshd_config.d/00-hardened.conf"
-SSH_DROP_IN_OLD="/etc/ssh/sshd_config.d/99-hardened.conf"   # the name earlier versions used
 SSH_DROP_IN_WRITTEN=false
-SSH_DROP_IN_MOVED=false
 
-if [ ! -f "$SSH_DROP_IN" ] && [ -f "$SSH_DROP_IN_OLD" ]; then
-    log_info "Renaming $SSH_DROP_IN_OLD to $SSH_DROP_IN, so cloud-init's settings can't override it"
-    sudo mv "$SSH_DROP_IN_OLD" "$SSH_DROP_IN"
-    SSH_DROP_IN_MOVED=true
-elif [ ! -f "$SSH_DROP_IN" ]; then
+if [ ! -f "$SSH_DROP_IN" ]; then
     sudo tee "$SSH_DROP_IN" > /dev/null <<'SSHEOF'
 # Hardened SSH settings applied by docker_vps.sh (same settings as ruby_vps.sh)
 # These override /etc/ssh/sshd_config and the drop-ins that sort after this one.
@@ -356,9 +348,6 @@ if ! sudo sshd -t; then
     if [ "$SSH_DROP_IN_WRITTEN" = true ]; then
         sudo rm -f "$SSH_DROP_IN"
         log_error "Removed the drop-in this run wrote; SSH is unchanged"
-    elif [ "$SSH_DROP_IN_MOVED" = true ]; then
-        sudo mv "$SSH_DROP_IN" "$SSH_DROP_IN_OLD"
-        log_error "Renamed the drop-in back; SSH is unchanged"
     fi
     exit 1
 fi
@@ -378,7 +367,7 @@ if [ "$SSH_HARDENED" = true ]; then
     log_success "SSH hardened: password auth off, root login off"
 fi
 
-if [ "$SSH_DROP_IN_WRITTEN" = true ] || [ "$SSH_DROP_IN_MOVED" = true ]; then
+if [ "$SSH_DROP_IN_WRITTEN" = true ]; then
     echo ""
     log_warning "⚠️  IMPORTANT: Test SSH key login in a NEW terminal before closing this one!"
     log_warning "⚠️  If you get locked out, you can still access via VPS console."
@@ -398,7 +387,6 @@ fi
 log_info "Installing fail2ban for intrusion prevention..."
 
 if command_exists fail2ban-client; then
-    # On a ruby_vps.sh host this keeps its jail.local (sshd + the Nginx jails) untouched.
     log_info "fail2ban already installed: $(fail2ban-client version)"
 else
     log_info "Installing fail2ban..."
@@ -510,8 +498,8 @@ EOF
 fi
 
 # Docker's packages come from its own apt repo, which 50unattended-upgrades doesn't cover. That file is
-# left alone wherever the package is already installed (Ubuntu's cloud images, any ruby_vps.sh host), so
-# Docker's origin goes into a file of its own; apt adds it to the list.
+# left alone wherever the package is already installed (Ubuntu's cloud images), so Docker's origin goes
+# into a file of its own; apt adds it to the list.
 # Written only when absent: edit the file directly to adjust; it is NOT overwritten on re-runs.
 DOCKER_UPGRADES_CONF="/etc/apt/apt.conf.d/52docker-unattended-upgrades"
 if [ -f "$DOCKER_UPGRADES_CONF" ]; then
