@@ -35,6 +35,23 @@ bash setup_swap.sh      # 2 GB
 bash setup_swap.sh 4    # 4 GB
 ```
 
+### `docker_vps.sh`
+Host setup for the **Docker Compose flow**, the alternative to `ruby_vps.sh` + `setup_rails_app.sh`
+where the apps, PostgreSQL, Redis and the reverse proxy (Traefik) all run as containers. It installs
+Docker Engine + the Compose plugin and applies the same hardening as `ruby_vps.sh` (SSH, UFW, fail2ban,
+unattended upgrades). It skips rbenv, Node, PostgreSQL, Redis, Nginx and Passenger. Use a host of its own,
+not one set up by `ruby_vps.sh`: Nginx already holds ports 80/443 there.
+
+**Usage:**
+```bash
+bash docker_vps.sh
+```
+
+The stack itself (compose files, `bin/docker-deploy`, guide) lives in the
+[aronnax-dev](https://github.com/AronnaxSpace/aronnax-dev) repo: see its `docs/DOCKER.md`. Docker
+operations are in [OPERATIONS.md](OPERATIONS.md#docker-hosts-docker_vpssh). Note that **ports
+published by containers bypass UFW**.
+
 ### `setup_rails_app.sh`
 Configures individual Rails applications with proper permissions, Nginx virtual hosts, and optional Sidekiq background workers.
 

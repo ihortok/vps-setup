@@ -821,6 +821,11 @@ production.key                      600  -rw-------  (owner-only)
 /home/deploy/.rbenv                 750  drwxr-x---  (group read-only)
 /home/deploy/.passenger             750  drwxr-x---  (NOT 777!)
 
+# Docker stack (docker_vps.sh hosts — see "Docker Hosts" below)
+/home/deploy/aronnax                700  drwx------  (compose stack + app checkouts)
+/home/deploy/aronnax/aronnax-dev/.env
+                                    600  -rw-------  (DB/Redis passwords, master keys)
+
 # Backup artifacts (created by backup.sh — see "Backups" below)
 /home/deploy/backup_*               750  drwxr-x---  (group can traverse)
 /home/deploy/backup_*/**/*.sql      600  -rw-------  (DB dumps, owner-only)
@@ -1124,6 +1129,87 @@ psql -d <db> -f databases/<db>.sql      # dump is --clean --if-exists, so it is 
 # Restore a storage folder, then re-audit permissions
 cp -a storage/<app>/. /home/deploy/apps/<app>/shared/storage/
 bash /home/deploy/vps-setup/fix_permissions.sh
+```
+
+---
+
+## Docker Hosts (docker_vps.sh)
+
+Hosts set up with `docker_vps.sh` run the Aronnax apps as a Docker Compose stack instead of
+Nginx + Passenger + host PostgreSQL/Redis. The stack (compose files, deploy script, full guide) lives in
+**aronnax-dev** (`docs/DOCKER.md`). This section covers only the host-level parts. fail2ban, UFW and
+unattended-upgrades work as described above, but the Nginx sections do not apply: Traefik (a container)
+terminates TLS and rate-limits. On these hosts unattended-upgrades also installs Docker Engine updates
+from Docker's apt repo (`/etc/apt/apt.conf.d/52docker-unattended-upgrades`). `live-restore` keeps the
+containers running while dockerd restarts, but Docker doesn't guarantee that when an upgrade skips
+releases, so check `docker ps` after one. The images themselves are patched by rebuilding and pulling:
+aronnax-dev `docs/DOCKER.md`, "Security patches".
+
+### UFW and Docker
+
+**Ports published by containers bypass UFW.** Docker writes its own iptables rules (the `DOCKER`
+chain), which run before UFW's. `ufw status` therefore does not show what is reachable. The stack
+publishes only 80/443 (Traefik). Never add a `ports:` entry for `postgres` or `redis`.
+
+```bash
+# What is actually listening (docker-proxy = a published container port)
+sudo ss -tlnp | grep -E 'docker-proxy|:80 |:443 '
+
+# Published ports per container
+docker ps --format 'table {{.Names}}\t{{.Ports}}'
+```
+
+### Stack commands
+
+Run from `~/aronnax/aronnax-dev`. Its `.env` selects the production compose files.
+
+```bash
+docker compose ps                                   # state + health of every service
+docker compose logs -f --tail 200 wallet-web        # app log (Rails logs to STDOUT)
+docker compose logs -f traefik                      # access log + certificate (ACME) messages
+docker compose exec wallet-web bin/rails console
+docker compose restart wallet-worker                # Sidekiq (systemd units are not used)
+bin/docker-deploy wallet                            # deploy (git pull + build + restart)
+bin/docker-deploy --rollback wallet                 # previous image (migrations are not reversed)
+```
+
+### PostgreSQL in the stack
+
+The database runs in the `postgres` container. Apps connect as the `aronnax` role (LOGIN + CREATEDB, not
+a superuser: the counterpart of the `deploy` role above) with a password from `.env`, over the internal
+Docker network. Peer authentication does not apply.
+
+```bash
+docker compose exec postgres psql -U aronnax -d aronnax_wallet_production   # app DB session
+docker compose exec postgres psql -U postgres                               # superuser session
+docker compose exec postgres psql -U aronnax -d postgres -c '\l'            # list databases
+```
+
+### Backups on a Docker host
+
+`backup.sh` reads the **host** PostgreSQL and `apps/*/shared/storage`, so it does not see the stack.
+Until a `bin/docker-backup` exists (aronnax-dev follow-up), use the equivalent commands. They produce
+the same plain-SQL dump format:
+
+```bash
+cd ~/aronnax/aronnax-dev
+docker compose exec -T postgres pg_dump -U aronnax --clean --if-exists --no-owner --no-privileges \
+  aronnax_wallet_production > ~/wallet_production.sql
+docker run --rm -v aronnax_wallet_storage:/data:ro -v "$HOME":/backup alpine \
+  tar czf /backup/wallet_storage.tgz -C /data .
+chmod 600 ~/wallet_production.sql ~/wallet_storage.tgz
+```
+
+Restore steps are in aronnax-dev `docs/DOCKER.md` ("Backups and restore").
+
+### Docker maintenance
+
+```bash
+docker system df                       # disk used by images, build cache, volumes
+docker builder prune --force           # build cache (images are built on this host)
+docker image prune --force             # dangling images (bin/docker-deploy does this)
+sudo systemctl status docker
+cat /etc/docker/daemon.json            # log rotation + live-restore (written by docker_vps.sh)
 ```
 
 ---
