@@ -52,8 +52,8 @@ set -euo pipefail
 ################################################################################
 
 DEPLOY_USER="deploy"
-RUBY_VERSION="4.0.10"
-NODE_VERSION="24"
+RUBY_VERSION="4.1.0"
+NODE_VERSION="26"
 # POSTGRESQL_VERSION="16"  # Not needed - using Ubuntu's default PostgreSQL 16
 
 ################################################################################
@@ -279,9 +279,14 @@ if command_exists yarn && [ "$(yarn -v 2>/dev/null)" ]; then
     CURRENT_YARN_VERSION=$(yarn -v)
     log_info "Yarn already installed: $CURRENT_YARN_VERSION"
 else
-    log_info "Enabling Corepack (built-in package manager for Yarn/pnpm)..."
+    # Corepack shipped with Node.js 16-24 but is no longer distributed with Node.js 25+
+    # (including 26), so install it from npm when the Node.js build doesn't provide it.
+    if ! command_exists corepack; then
+        log_info "Corepack not bundled with Node.js $(node -v) - installing it via npm..."
+        sudo npm install -g corepack
+    fi
 
-    # Corepack is included with Node.js 16+ but needs to be enabled
+    log_info "Enabling Corepack (provides Yarn/pnpm)..."
     sudo corepack enable
 
     # Install latest stable Yarn
